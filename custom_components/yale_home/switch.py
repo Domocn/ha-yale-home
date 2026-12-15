@@ -92,4 +92,4 @@ class YalePinSwitch(CoordinatorEntity, SwitchEntity):
         await self._operate(ACTION_ENABLE)
 
     async def async_turn_off(self, **kwargs):
-        await self._operate(ACTION_DISABLE)
+        await self._operate(ACTION_DISABLE)

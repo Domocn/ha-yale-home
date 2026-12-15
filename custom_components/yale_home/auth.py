@@ -178,4 +178,4 @@ def parse_expiry_iso(value: str | None) -> datetime | None:
 
 def expiry_iso(dt: datetime | None) -> str | None:
     """Serialize a token expiry for storage."""
-    return dt.isoformat() if dt else None
+    return dt.isoformat() if dt else None

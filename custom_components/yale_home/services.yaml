@@ -316,3 +316,11 @@ remove_guest:
       required: true
       selector:
         text: {}
+
+reauth:
+  name: Re-authenticate (auto code)
+  description: >-
+    Sign in to Yale again and automatically enter the 6-digit code Yale emails,
+    read from the Gmail/IMAP mailbox set in the integration's Configure screen.
+    Writes the fresh token and reloads. Fires a yale_home_reauth event with the
+    outcome (success / no_imap / failed).

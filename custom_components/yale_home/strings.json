@@ -38,6 +38,14 @@
         "data": {
           "device_type": "Used as"
         }
+      },
+      "reauth_confirm": {
+        "title": "Reconnect Yale",
+        "description": "Yale needs to verify this Home Assistant again. Enter the Gmail address Yale's code is sent to and a Gmail APP PASSWORD (Google account > Security > App passwords - not your normal password). Home Assistant will read the emailed code and reconnect. These are saved, so future reconnects are automatic.",
+        "data": {
+          "imap_user": "Mailbox email (e.g. you@gmail.com)",
+          "imap_password": "Gmail app password"
+        }
       }
     },
     "error": {
@@ -49,7 +57,24 @@
       "no_email_verify": "Your account can't be verified by email. This integration currently supports email verification only."
     },
     "abort": {
-      "reconfigured": "Device type updated."
+      "reconfigured": "Device type updated.",
+      "reauth_successful": "Yale reconnected."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Auto-read Yale's verification code",
+        "description": "Optional. To finish Yale's email verification automatically, enter the Gmail address the code is sent to and a Gmail APP PASSWORD (Google account > Security > App passwords - not your normal password). Make sure IMAP is turned on in Gmail. Leave the email and password blank to keep entering the code by hand.",
+        "data": {
+          "imap_user": "Mailbox email (e.g. you@gmail.com)",
+          "imap_password": "Gmail app password",
+          "imap_host": "IMAP server",
+          "imap_port": "IMAP port",
+          "imap_folder": "Mailbox folder",
+          "imap_sender": "Only use emails containing"
+        }
+      }
     }
   }
 }

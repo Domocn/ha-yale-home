@@ -36,8 +36,12 @@ from .const import (
     EVENT_ACTIVITY,
     ACTION_DELETE, ACTION_DISABLE, ACTION_ENABLE, ACTION_LOAD,
     ACTION_LOCK, ACTION_UNLOCK, ACTION_UNLATCH,
+    CONF_IMAP_HOST, CONF_IMAP_PORT, CONF_IMAP_USER, CONF_IMAP_PASSWORD,
+    CONF_IMAP_FOLDER, CONF_IMAP_SENDER,
+    DEFAULT_IMAP_HOST, DEFAULT_IMAP_PORT, DEFAULT_IMAP_FOLDER, DEFAULT_IMAP_SENDER,
 )
 from .coordinator import YaleHomeCoordinator
+from .reauth import reverify_with_email_code
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -355,6 +359,48 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry, coordinator) -> 
         _LOGGER.info("Yale test_signin result: %s", result)
         hass.bus.async_fire("yale_home_test_signin", result)
 
+    async def _reauth(call):
+        """Re-authenticate with Yale, auto-entering the emailed 6-digit code
+        read from the configured IMAP mailbox. Writes the fresh token and
+        reloads. Fires `yale_home_reauth` with the outcome."""
+        stored = hass.data.get("yale_home", {}).get(entry.entry_id, {})
+        edata = stored.get("data", {}) or dict(entry.data)
+        session = stored.get("session") or async_get_clientsession(hass)
+        o = entry.options
+        imap_cfg = {
+            "host": o.get(CONF_IMAP_HOST, DEFAULT_IMAP_HOST),
+            "port": int(o.get(CONF_IMAP_PORT, DEFAULT_IMAP_PORT)),
+            "user": o.get(CONF_IMAP_USER, ""),
+            "password": o.get(CONF_IMAP_PASSWORD, ""),
+            "folder": o.get(CONF_IMAP_FOLDER, DEFAULT_IMAP_FOLDER),
+            "sender": o.get(CONF_IMAP_SENDER, DEFAULT_IMAP_SENDER),
+        }
+        if not imap_cfg["user"] or not imap_cfg["password"]:
+            hass.bus.async_fire("yale_home_reauth", {
+                "outcome": "no_imap",
+                "error": "Set the Gmail IMAP user + app password in the "
+                         "integration's Configure screen first."})
+            return
+        try:
+            token, expiry = await reverify_with_email_code(
+                hass, session, api_key=edata[CONF_API_KEY],
+                install_id=edata.get(CONF_INSTALL_ID), email=edata[CONF_EMAIL],
+                password=edata[CONF_PASSWORD], imap_cfg=imap_cfg)
+        except Exception as err:  # noqa: BLE001
+            hass.bus.async_fire("yale_home_reauth", {
+                "outcome": "failed", "error_status": getattr(err, "status", None),
+                "error": str(getattr(err, "body", err))[:300]})
+            _LOGGER.warning("Yale reauth failed: %s", err)
+            return
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_ACCESS_TOKEN: token,
+                         CONF_TOKEN_EXPIRY: expiry_iso(expiry)})
+        await hass.config_entries.async_reload(entry.entry_id)
+        hass.bus.async_fire("yale_home_reauth", {
+            "outcome": "success", "expiry": expiry_iso(expiry)})
+        _LOGGER.info("Yale reauth succeeded; token refreshed")
+
+    hass.services.async_register("yale_home", "reauth", _reauth)
     hass.services.async_register("yale_home", "test_signin", _test_signin)
     async def _dump_pubnub_fields(call):
         """Diagnostic: GET /locks/{id} and fire every field whose name
@@ -524,4 +570,4 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry, coordinator) -> 
     hass.services.async_register("yale_home", "delete_pin", _delete)
     hass.services.async_register("yale_home", "create_named_guest", _create_named_guest)
     hass.services.async_register("yale_home", "list_guests", _list_guests)
-    hass.services.async_register("yale_home", "remove_guest", _remove_guest)
+    hass.services.async_register("yale_home", "remove_guest", _remove_guest)

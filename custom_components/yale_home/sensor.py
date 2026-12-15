@@ -187,4 +187,4 @@ class YalePinCommandSensor(CoordinatorEntity, SensorEntity):
         }
 
 
-# Battery + connectivity intentionally live on the core `yale` integration.
+# Battery + connectivity intentionally live on the core `yale` integration.

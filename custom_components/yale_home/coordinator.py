@@ -17,7 +17,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .auth import expiry_iso
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from .auth import expiry_iso, YaleAuthError
 from .const import (
     API_BASE_URL, BRAND_VALUE, HEADER_ACCESS_TOKEN, HEADER_API_KEY,
     HEADER_BRANDING, USER_AGENT,
@@ -157,8 +158,13 @@ class YaleHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # --- token -------------------------------------------------------------
     async def get_token(self) -> str:
         """Return a valid owner token, refreshing first if near expiry."""
-        token, expiry = await self.auth.ensure_valid(
-            self._email, self._password, self._token, self._token_expiry)
+        try:
+            token, expiry = await self.auth.ensure_valid(
+                self._email, self._password, self._token, self._token_expiry)
+        except YaleAuthError as err:
+            # Token cannot be refreshed without re-verification: ask HA
+            # to start the reauth flow (reads the emailed code from Gmail).
+            raise ConfigEntryAuthFailed(str(err)) from err
         self._token, self._token_expiry = token, expiry
         return token
 
@@ -217,6 +223,8 @@ class YaleHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except Exception as err:  # noqa: BLE001
                 _LOGGER.debug("Guest list unavailable: %s", err)
                 guests = None
+        except ConfigEntryAuthFailed:
+            raise
         except Exception as err:  # noqa: BLE001
             raise UpdateFailed(f"Yale poll failed: {err}") from err
 
@@ -264,4 +272,4 @@ class YaleHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "users": dict(self._names),
             "guests": guests,
             "last_activity": activities[0] if activities else None,
-        }
+        }

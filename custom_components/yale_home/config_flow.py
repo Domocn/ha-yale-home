@@ -13,6 +13,7 @@ import logging
 import re
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.core import callback
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from yalexs.api_async import ApiAsync
@@ -31,6 +32,9 @@ from .const import (
     CONF_INSTALL_ID, CONF_LOCK_ID, CONF_LOCK_NAME, CONF_PASSWORD,
     CONF_TOKEN_EXPIRY, CONF_DELIVERY_PIN, CONF_DELIVERY_PIN_USER_ID, CONF_TRIGGER_ENTITY_ID,
     DEVICE_TYPE_PARCEL, ENDPOINT_PINS, device_labels,
+    CONF_IMAP_HOST, CONF_IMAP_PORT, CONF_IMAP_USER, CONF_IMAP_PASSWORD,
+    CONF_IMAP_FOLDER, CONF_IMAP_SENDER,
+    DEFAULT_IMAP_HOST, DEFAULT_IMAP_PORT, DEFAULT_IMAP_FOLDER, DEFAULT_IMAP_SENDER,
 )
 
 
@@ -53,6 +57,68 @@ def _title(device_type: str, name: str) -> str:
 
 class YaleHomeConfigFlow(config_entries.ConfigFlow, domain="yale_home"):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return YaleHomeOptionsFlow()
+
+    async def async_step_reauth(self, entry_data):
+        """Token died: HA starts this flow. Reconnect by reading the emailed
+        code from the configured Gmail mailbox (or prompt for the app password
+        the first time; stored after, so later reconnects are automatic)."""
+        self._reauth_entry = self.hass.config_entries.async_get_entry(
+            self.context["entry_id"])
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input=None):
+        entry = self._reauth_entry
+        data = dict(entry.data)
+        opts = dict(entry.options)
+        errors: dict[str, str] = {}
+        imap_user = (user_input or {}).get(CONF_IMAP_USER) or opts.get(CONF_IMAP_USER)
+        imap_pw = (user_input or {}).get(CONF_IMAP_PASSWORD) or opts.get(CONF_IMAP_PASSWORD)
+        if imap_user and imap_pw:
+            imap_cfg = {
+                "host": opts.get(CONF_IMAP_HOST, DEFAULT_IMAP_HOST),
+                "port": int(opts.get(CONF_IMAP_PORT, DEFAULT_IMAP_PORT)),
+                "user": imap_user, "password": imap_pw,
+                "folder": opts.get(CONF_IMAP_FOLDER, DEFAULT_IMAP_FOLDER),
+                "sender": opts.get(CONF_IMAP_SENDER, DEFAULT_IMAP_SENDER),
+            }
+            try:
+                from .reauth import reverify_with_email_code
+                token, expiry = await reverify_with_email_code(
+                    self.hass, async_get_clientsession(self.hass),
+                    api_key=data[CONF_API_KEY], install_id=data.get(CONF_INSTALL_ID),
+                    email=data[CONF_EMAIL], password=data[CONF_PASSWORD],
+                    imap_cfg=imap_cfg)
+            except YaleAuthError as err:
+                errors["base"] = ("invalid_auth"
+                                  if err.status in (400, 401, 403, 409)
+                                  else "cannot_connect")
+            except Exception:  # noqa: BLE001
+                errors["base"] = "cannot_connect"
+            else:
+                self.hass.config_entries.async_update_entry(
+                    entry,
+                    data={**data, CONF_ACCESS_TOKEN: token,
+                          CONF_TOKEN_EXPIRY: expiry_iso(expiry)},
+                    options={**opts, CONF_IMAP_USER: imap_user,
+                             CONF_IMAP_PASSWORD: imap_pw})
+                await self.hass.config_entries.async_reload(entry.entry_id)
+                return self.async_abort(reason="reauth_successful")
+        schema = vol.Schema({
+            vol.Required(CONF_IMAP_USER, default=imap_user or ""):
+                selector.TextSelector(selector.TextSelectorConfig(
+                    type=selector.TextSelectorType.EMAIL)),
+            vol.Required(CONF_IMAP_PASSWORD):
+                selector.TextSelector(selector.TextSelectorConfig(
+                    type=selector.TextSelectorType.PASSWORD)),
+        })
+        return self.async_show_form(
+            step_id="reauth_confirm", data_schema=schema, errors=errors,
+            description_placeholders={"email": data.get(CONF_EMAIL, "")})
 
     async def async_step_user(self, user_input=None):
         """Step 1: paste your Yale Home API key (a UUID)."""
@@ -221,3 +287,31 @@ class YaleHomeConfigFlow(config_entries.ConfigFlow, domain="yale_home"):
             if isinstance(d, dict) and d.get("accessType") == "always" and d.get("pin"):
                 return str(d["pin"]), d.get("userID") or d.get("UserID")
         return None, None
+
+
+class YaleHomeOptionsFlow(config_entries.OptionsFlow):
+    """Options: the Gmail/IMAP mailbox used to auto-read Yale's emailed code.
+
+    Use a Gmail APP PASSWORD (Google account -> Security -> App passwords), not
+    the main password. Leave the user/password blank to keep manual code entry.
+    """
+
+    async def async_step_init(self, user_input=None):
+        if user_input is not None:
+            # Drop blank optionals so defaults apply cleanly.
+            data = {k: v for k, v in user_input.items() if v not in (None, "")}
+            return self.async_create_entry(title="", data=data)
+        o = self.config_entry.options
+        schema = vol.Schema({
+            vol.Optional(CONF_IMAP_USER, default=o.get(CONF_IMAP_USER, "")):
+                selector.TextSelector(selector.TextSelectorConfig(
+                    type=selector.TextSelectorType.EMAIL)),
+            vol.Optional(CONF_IMAP_PASSWORD, default=o.get(CONF_IMAP_PASSWORD, "")):
+                selector.TextSelector(selector.TextSelectorConfig(
+                    type=selector.TextSelectorType.PASSWORD)),
+            vol.Optional(CONF_IMAP_HOST, default=o.get(CONF_IMAP_HOST, DEFAULT_IMAP_HOST)): str,
+            vol.Optional(CONF_IMAP_PORT, default=o.get(CONF_IMAP_PORT, DEFAULT_IMAP_PORT)): int,
+            vol.Optional(CONF_IMAP_FOLDER, default=o.get(CONF_IMAP_FOLDER, DEFAULT_IMAP_FOLDER)): str,
+            vol.Optional(CONF_IMAP_SENDER, default=o.get(CONF_IMAP_SENDER, DEFAULT_IMAP_SENDER)): str,
+        })
+        return self.async_show_form(step_id="init", data_schema=schema)

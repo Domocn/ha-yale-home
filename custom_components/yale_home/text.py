@@ -94,4 +94,4 @@ class YaleCodeValue(CoordinatorEntity, TextEntity):
                          action=ACTION_LOAD, pin=value,
                          user_id=p.user_id if p else None)
         self._pin = value
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_request_refresh()

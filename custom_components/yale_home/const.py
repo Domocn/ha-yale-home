@@ -110,3 +110,20 @@ def device_labels(device_type: str | None) -> SimpleNamespace:
         access="delivery mode",
         actor="courier",
     )
+
+
+# --- IMAP mailbox for auto-reading Yale's emailed verification code ----------
+# Optional; set via the integration's Configure (options). Use a Gmail APP
+# PASSWORD, never the main account password. Lets yale_home.reauth complete
+# Yale's email verification with no code typed by hand.
+CONF_IMAP_HOST = "imap_host"
+CONF_IMAP_PORT = "imap_port"
+CONF_IMAP_USER = "imap_user"
+CONF_IMAP_PASSWORD = "imap_password"
+CONF_IMAP_FOLDER = "imap_folder"
+CONF_IMAP_SENDER = "imap_sender"
+
+DEFAULT_IMAP_HOST = "imap.gmail.com"
+DEFAULT_IMAP_PORT = 993
+DEFAULT_IMAP_FOLDER = "INBOX"
+DEFAULT_IMAP_SENDER = "yale"
